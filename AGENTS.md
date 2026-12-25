@@ -24,12 +24,12 @@ uv venv && uv pip install -e ".[desktop]" pytest pytest-asyncio
 .venv/bin/python -m pytest          # Windows: .venv\Scripts\python -m pytest
 ```
 
-`ST_E2E=1` adds slow tests that load a real model. GitHub runs the tests on Windows for every pull request.
+`ST_E2E=1` adds slow tests that load a real model. GitHub runs them on Windows after every push to `main`.
 
 ## How work runs
 
 - Read `docs/WORKBOARD.md` first and take the next approved item. Keep it current.
-- Work on a branch and open a pull request. The owner merges.
+- Push straight to `main` once the tests pass here. No pull requests. Then read the Windows run, and fix or revert if it fails.
 - Commit and push before ending a session. Never leave work on one computer only.
 - Pushing a `v*` tag builds installers, and one matching the version in `pyproject.toml` publishes a release. Only the owner tags.
 
