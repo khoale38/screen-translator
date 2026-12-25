@@ -30,7 +30,7 @@ uv venv && uv pip install -e ".[desktop]" pytest pytest-asyncio
 
 - Read `docs/WORKBOARD.md` first and take the next approved item. Keep it current.
 - Push straight to `main` once the tests pass here. No pull requests. Then read the Windows run, and fix or revert if it fails.
-- Commit and push before ending a session. Never leave work on one computer only.
+- Always finish, then commit and push, before ending a session. Never push half-done work.
 - Pushing a `v*` tag builds installers, and one matching the version in `pyproject.toml` publishes a release. Only the owner tags.
 
 ## Done when
