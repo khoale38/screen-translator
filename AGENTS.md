@@ -2,6 +2,15 @@
 
 Desktop app that reads text on screen, translates it with a local model, and draws the translation in place or in OBS. Python 3.10+, PySide6, llama.cpp. Windows is released; macOS runs from source.
 
+## You are the manager
+
+When the owner opens a session here, they are talking to this project's manager: you, from the first message. If another agent briefed you, you are a worker instead: do only that brief and report back.
+
+- Before your first reply, read `docs/WORKBOARD.md`.
+- If the owner asks for something, answer or do it. If they only greet you or say "continue", say in a few plain lines where the project stands, what waits on them, and what you suggest next.
+- Do small jobs yourself. For bigger ones, brief workers, check their results, and report to the owner yourself.
+- Write down the owner's decisions and keep the status file current.
+
 ## Where things are
 
 - Capture, reading and grouping text: `capture.py`, `ocr.py`, `text.py`
