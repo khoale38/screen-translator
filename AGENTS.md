@@ -1,0 +1,38 @@
+# Screen Translator
+
+Desktop app that reads text on screen, translates it with a local model, and draws the translation in place or in OBS. Python 3.10+, PySide6, llama.cpp. Windows is released; macOS runs from source.
+
+## Where things are
+
+- Capture, reading and grouping text: `capture.py`, `ocr.py`, `text.py`
+- Translation and its context: `translator.py`, `context.py`, `parallel.py`, `online.py`, `languages.py`, `models.py`
+- Speech and dubbing: `audio.py`, `speech.py`, `dub.py`, `natural_voices.py`
+- App, control panel and OBS overlay: `desktop.py`, `server.py`, `web/`
+- Everything above is in `src/screen_translator/`. Installers are in `packaging/`.
+
+## Rules
+
+- **Privacy is the product.** Screen text stays on the computer unless the user picked the online model. The server listens on `127.0.0.1` only. Do not add another network request without the owner's approval.
+- **`tests/acceptance/` holds settled decisions.** Read its `POLICY.md` before touching translation, pronoun or grouping code. Never edit a case just to make a change pass.
+- Behaviour must match on Windows and macOS. If it cannot, say so in the README.
+- A new model or dependency needs a licence that allows free redistribution.
+
+## Commands
+
+```bash
+uv venv && uv pip install -e ".[desktop]" pytest pytest-asyncio
+.venv/bin/python -m pytest          # Windows: .venv\Scripts\python -m pytest
+```
+
+`ST_E2E=1` adds slow tests that load a real model. GitHub runs the tests on Windows for every pull request.
+
+## How work runs
+
+- Read `docs/WORKBOARD.md` first and take the next approved item. Keep it current.
+- Work on a branch and open a pull request. The owner merges.
+- Commit and push before ending a session. Never leave work on one computer only.
+- Pushing a `v*` tag builds installers, and one matching the version in `pyproject.toml` publishes a release. Only the owner tags.
+
+## Done when
+
+The tests pass, a changed translation was compared before and after, someone other than the author reviewed it, and anything not checked is stated.
