@@ -130,6 +130,32 @@ async def test_the_log_lists_each_step_with_timings_and_the_settings(store):
     assert "first word" in line and "'一行目' -> 'EN(一行目)'" in line
 
 
+class SlowToWarmUp(EchoTranslator):
+    def warm_up(self, messages):
+        time.sleep(0.5)
+
+
+async def test_a_line_shown_while_the_model_warms_up_is_not_lost(store):
+    store.update({"capture_interval_s": 0.05})
+    script = ["一行目", "一行目", "一行目", "二行目"]
+    events = []
+    pipeline = make_pipeline_factory(script, SlowToWarmUp())(store, events.append)
+    pipeline.start()
+    await wait_for(lambda: any(e["type"] == "line" and e["final"] and e["source"] == "二行目" for e in events))
+    pipeline.stop()
+    finals = [e for e in events if e["type"] == "line" and e["final"]]
+    assert [e["translation"] for e in finals] == ["EN(一行目)", "EN(二行目)"]
+
+
+async def test_stopping_while_the_model_warms_up_never_reports_running(store):
+    events = []
+    pipeline = make_pipeline_factory(["一行目"], SlowToWarmUp())(store, events.append)
+    pipeline.start()
+    await wait_for(lambda: pipeline.state == "loading")
+    pipeline.stop()
+    assert [e["state"] for e in events if e["type"] == "status"] == ["loading", "stopped"]
+
+
 class SlowTranslator(EchoTranslator):
     def translate(self, messages, on_partial=None):
         self.calls.append(messages)

@@ -405,7 +405,6 @@ class Pipeline:
         key = (settings.model, settings.custom_model_path, settings.gpu_layers, online.api_key(settings))
         with self._load_lock:
             if self._translator is None or self._translator_key != key:
-                self._set_state("loading")
                 close = getattr(self._translator, "close", None)
                 if close:
                     close()
@@ -415,17 +414,21 @@ class Pipeline:
                 self._translator_key = key
             return self._shared
 
-    def _ready_translator(self) -> SharedTranslator:
+    def _ready_translator(self, warm_up: list[dict] | None = None) -> SharedTranslator:
+        self._set_state("loading")
         translator = self._load_translator()
-        self._translator_ready.set()
-        self._set_state("running")
+        if warm_up:
+            # Capture waits for this: a slow CPU needs so long that a line read meanwhile is dropped as outdated.
+            translator.warm_up(warm_up)
+        if not self._stop.is_set():
+            self._translator_ready.set()
+            self._set_state("running")
         return translator
 
     def _translate_loop(self) -> None:
-        translator = self._ready_translator()
         settings = self.store.settings
-        translator.warm_up(build_messages("OK", [], settings.source_lang, settings.target_lang,
-                                          settings.glossary, settings.notes))
+        translator = self._ready_translator(warm_up=build_messages(
+            "OK", [], settings.source_lang, settings.target_lang, settings.glossary, settings.notes))
         while not self._stop.is_set():
             try:
                 event = self._events.get(timeout=0.2)
