@@ -11,3 +11,6 @@ build/
 .DS_Store
 .st-home/
 dev/
+.env
+.env.*
+!.env.example

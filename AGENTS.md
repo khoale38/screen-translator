@@ -42,6 +42,13 @@ uv venv && uv pip install -e ".[desktop]" pytest pytest-asyncio
 - Always finish, then commit and push, before ending a session. Never push half-done work.
 - Pushing a `v*` tag builds installers, and one matching the version in `pyproject.toml` publishes a release. Only the owner tags.
 
+## Skills
+
+- `project-workflow-architect`: only when changing how this project works: this file, or project skills.
+- `smart-orchestration`: before briefing workers, choosing effort, or picking who reviews.
+- `ui-ux-pro-max`: before any work on a screen: readable text, contrast, spacing, touch and keyboard. A new look is the owner's choice. In a game it does not decide the art style.
+- `orca-computer-use`: to try the real app window when no command can.
+
 ## Done when
 
 The tests pass, a changed translation was compared before and after, someone other than the author reviewed it, and anything not checked is stated.
