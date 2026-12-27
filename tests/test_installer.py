@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 
-TEST_APP_NAME = "Screen Translator Installer Test"
+TEST_APP_NAME = "ST Installer Test"
 TEST_APP_ID = "{8B60AC53-54D8-4DAE-97FA-7E0E9C50D226}"
 
 
