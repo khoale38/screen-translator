@@ -1,8 +1,10 @@
 import asyncio
+import hashlib
 import json
 import socket
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -13,6 +15,69 @@ from screen_translator.config import SettingsStore
 from screen_translator.ocr import OcrLine
 from screen_translator.pipeline import Pipeline, StillStopping
 from screen_translator.server import create_app
+
+
+@pytest.fixture
+def ranged_model(monkeypatch, tmp_path):
+    from screen_translator import models, server
+
+    payload = b"a" * (1 << 20) + b"tail"
+    first_sent = threading.Event()
+    release_first = threading.Event()
+    requests = []
+    drop_first = [False]
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            range_header = self.headers.get("Range")
+            start = int(range_header[6:].split("-")[0]) if range_header else 0
+            requests.append(start)
+            self.send_response(206 if start else 200)
+            if start:
+                self.send_header("Content-Range", f"bytes {start}-{len(payload) - 1}/{len(payload)}")
+            self.send_header("Content-Length", str(len(payload) - start))
+            self.end_headers()
+            if not start and len(requests) == 1 and drop_first[0]:
+                self.wfile.write(payload[:1 << 20])
+                self.wfile.flush()
+                self.close_connection = True
+            elif not start and len(requests) == 1:
+                self.wfile.write(payload[:1 << 20])
+                self.wfile.flush()
+                first_sent.set()
+                release_first.wait(5)
+                self.wfile.write(payload[1 << 20:])
+            else:
+                self.wfile.write(payload[start:])
+
+        def log_message(self, *_args):
+            pass
+
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=http.serve_forever, daemon=True)
+    thread.start()
+    spec = models.ModelSpec("tiny", "Tiny", "", "tiny.bin", len(payload), hashlib.sha256(payload).hexdigest(),
+                            source=f"http://127.0.0.1:{http.server_port}/tiny")
+    monkeypatch.setenv("SCREEN_TRANSLATOR_HOME", str(tmp_path))
+    monkeypatch.setattr(models, "check_space", lambda _spec: None)
+    monkeypatch.setattr(server, "check_space", lambda _spec: None)
+    monkeypatch.setattr(server, "DOWNLOADS", {"tiny": spec})
+    yield spec, payload, first_sent, release_first, requests, drop_first
+    release_first.set()
+    http.shutdown()
+    thread.join()
+    http.server_close()
+
+
+async def next_download(queue, wanted=lambda event: True):
+    while True:
+        event = await asyncio.wait_for(queue.get(), 5)
+        if event.get("type") == "download" and wanted(event):
+            return event
+
+
+def ended(event):
+    return not event["active"]
 
 
 class FakeCapture:
@@ -307,6 +372,75 @@ async def test_the_server_refuses_a_download_the_disk_cannot_hold(store, monkeyp
     assert resp.status == 409 and "Not enough disk space" in body["error"]
     downloads = [e for e in events if e["type"] == "download"]
     assert downloads and not downloads[-1]["active"] and "Not enough disk space" in downloads[-1]["error"]
+
+
+async def test_download_can_be_cancelled_resumed_and_finished(store, ranged_model):
+    spec, payload, first_sent, release_first, requests, _drop_first = ranged_model
+    app = create_app(store, make_pipeline_factory([""], EchoTranslator()), FakeCapture)
+    async with TestClient(TestServer(app, port=store.settings.port)) as client:
+        events = asyncio.Queue()
+        ws = await client.ws_connect("/ws")
+
+        async def reader():
+            async for msg in ws:
+                await events.put(json.loads(msg.data))
+
+        task = asyncio.create_task(reader())
+        assert (await client.post("/api/models/missing/download", json={})).status == 404
+        assert (await client.post("/api/models/tiny/download", json={})).status == 200
+        active = await next_download(events)
+        assert active == {"type": "download", "key": "tiny", "done": 0, "total": len(payload), "active": True}
+        assert (await client.post("/api/models/tiny/download", json={})).status == 409
+        await asyncio.to_thread(first_sent.wait, 5)
+        assert first_sent.is_set()
+        progress = await next_download(events)
+        assert progress["active"] is True and progress["done"] == 1 << 20
+        state = (await (await client.get("/api/state")).json())["download"]
+        assert state["active"] is True and state["done"] == 1 << 20
+        assert (await client.post("/api/models/download/cancel", json={})).status == 200
+        release_first.set()
+        cancelled = await next_download(events, ended)
+        assert cancelled["error"] == "Cancelled" and cancelled["active"] is False
+        partial = spec.path.with_suffix(".bin.part")
+        assert partial.read_bytes() == payload[:1 << 20]
+        state = (await (await client.get("/api/state")).json())["download"]
+        assert state["error"] == "Cancelled" and not state["active"]
+
+        assert (await client.post("/api/models/tiny/download", json={})).status == 200
+        assert (await next_download(events, ended))["finished"] is True
+        assert spec.path.read_bytes() == payload
+        assert requests == [0, 1 << 20]
+        state = (await (await client.get("/api/state")).json())["download"]
+        assert state["finished"] is True and not state["active"]
+        await ws.close()
+        task.cancel()
+
+
+async def test_a_dropped_download_reports_an_error_and_can_be_retried(store, ranged_model):
+    spec, payload, _first_sent, _release_first, requests, drop_first = ranged_model
+    drop_first[0] = True
+    app = create_app(store, make_pipeline_factory([""], EchoTranslator()), FakeCapture)
+    async with TestClient(TestServer(app, port=store.settings.port)) as client:
+        events = asyncio.Queue()
+        ws = await client.ws_connect("/ws")
+
+        async def reader():
+            async for msg in ws:
+                await events.put(json.loads(msg.data))
+
+        task = asyncio.create_task(reader())
+        assert (await client.post("/api/models/tiny/download", json={})).status == 200
+        failed = await next_download(events, ended)
+        assert "connection was lost" in failed["error"]
+        assert spec.path.with_suffix(".bin.part").read_bytes() == payload[:1 << 20]
+        state = (await (await client.get("/api/state")).json())["download"]
+        assert state["error"] == failed["error"] and not state["active"]
+
+        assert (await client.post("/api/models/tiny/download", json={})).status == 200
+        assert (await next_download(events, ended))["finished"] is True
+        assert requests == [0, 1 << 20] and spec.path.read_bytes() == payload
+        await ws.close()
+        task.cancel()
 
 
 async def test_an_area_picked_in_the_browser_panel_replaces_the_app_windows_areas(store):

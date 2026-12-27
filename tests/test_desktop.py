@@ -424,6 +424,28 @@ def test_switching_to_a_model_not_yet_downloaded_offers_its_download(app, tmp_pa
     assert window.download.isVisibleTo(window) and window.download.text() == "Download model (1.5 GB)"
 
 
+def test_download_button_starts_shows_progress_and_cancels(app, tmp_path):
+    window, api = make_window(tmp_path, scope="area", areas=[[100, 100, 400, 60]])
+    keys = [window.model.itemData(i) for i in range(window.model.count())]
+    api.state["models"] = [{"key": key, "label": key, "size": 1_500_000_000, "downloaded": key == keys[0]}
+                           for key in keys]
+    window.model.setCurrentIndex(1)
+    window.download.click()
+    assert api.posts[-1] == (f"/api/models/{keys[1]}/download", {})
+
+    api.state["download"] = {"key": keys[1], "done": 1, "total": 2, "active": True}
+    window.on_event({"type": "download", **api.state["download"]})
+    app.processEvents()
+    assert window.download.text() == "Cancel download" and window.progress.isVisibleTo(window)
+    window.download.click()
+    assert api.posts[-1] == ("/api/models/download/cancel", {})
+
+    api.state["download"] = {"key": keys[1], "active": False, "error": "Cancelled"}
+    window.on_event({"type": "download", **api.state["download"]})
+    app.processEvents()
+    assert window.download.text() == "Download model (1.5 GB)" and not window.progress.isVisibleTo(window)
+
+
 def test_choosing_claude_asks_for_a_key_and_needs_no_download(app, tmp_path):
     from screen_translator import online
 

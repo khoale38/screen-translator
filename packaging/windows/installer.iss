@@ -28,6 +28,10 @@ ExtraDiskSpaceRequired=2740937888
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+; Libraries an older version had and this one doesn't would otherwise stay and be loaded.
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "..\..\dist\screen-translator\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

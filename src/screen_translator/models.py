@@ -222,6 +222,9 @@ def download(spec: ModelSpec, progress: ProgressFn, cancel: threading.Event, chu
                     progress(done, spec.size_bytes)
                     last_report = now
 
+    if done < spec.size_bytes:
+        raise ConnectionError(f"The connection was lost while downloading {spec.label.split(' · ')[0]}. "
+                              "Press Download to continue where it stopped.")
     progress(done, spec.size_bytes)
     return _finish(spec, part)
 

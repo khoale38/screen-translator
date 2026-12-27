@@ -489,7 +489,8 @@ class MainWindow(QWidget):
         self.devices: dict[str, str] = {}
         self.timings: dict[str, str] = {}
         self.copy_log = QPushButton("Copy log")
-        self.copy_log.setToolTip("Copies what was read and translated, with timings, to paste into a bug report.")
+        self.copy_log.setToolTip("Copies what was read, heard and translated and your Watching notes, with timings, "
+                                 "to paste into a bug report. Look through it for anything private first.")
 
         self.update_note = QLabel()
         self.update_note.setOpenExternalLinks(True)

@@ -32,6 +32,14 @@ jobs:
       - name: Unit tests
         run: .venv\Scripts\python -m pytest -q
 
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Installer integration test
+        env:
+          ST_INSTALLER: "1"
+        run: .venv\Scripts\python -m pytest -q tests/test_installer.py
+
       - name: Cache translation model
         uses: actions/cache@v4
         with:
