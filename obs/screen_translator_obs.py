@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 import webbrowser
 
@@ -22,11 +23,14 @@ def _base_url():
     return f"http://127.0.0.1:{int(_settings['port'])}"
 
 
-def _overlay_url():
-    query = f"lines={int(_settings['lines'])}&size={int(_settings['size'])}"
+def _overlay_url(current=""):
+    """The overlay's address, keeping options the user added to the current one by hand, such as hold=5."""
+    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(current).query))
+    query.update(lines=int(_settings["lines"]), size=int(_settings["size"]))
+    query.pop("source", None)
     if _settings["show_source"]:
-        query += "&source=1"
-    return f"{_base_url()}/overlay?{query}"
+        query["source"] = 1
+    return f"{_base_url()}/overlay?{urllib.parse.urlencode(query)}"
 
 
 def _api(path, body=None, timeout=2):
@@ -113,9 +117,14 @@ def clear_context(*_):
     return True
 
 
-def _browser_settings():
+def _browser_settings(source=None):
+    current = ""
+    if source is not None:
+        saved = obs.obs_source_get_settings(source)
+        current = obs.obs_data_get_string(saved, "url") or ""
+        obs.obs_data_release(saved)
     data = obs.obs_data_create()
-    obs.obs_data_set_string(data, "url", _overlay_url())
+    obs.obs_data_set_string(data, "url", _overlay_url(current))
     obs.obs_data_set_int(data, "width", 1920)
     obs.obs_data_set_int(data, "height", 1080)
     obs.obs_data_set_bool(data, "shutdown", False)
@@ -124,8 +133,8 @@ def _browser_settings():
 
 
 def add_overlay(*_):
-    data = _browser_settings()
     source = obs.obs_get_source_by_name(SOURCE_NAME)
+    data = _browser_settings(source)
     if source is None:
         source = obs.obs_source_create("browser_source", SOURCE_NAME, data, None)
     else:
@@ -144,7 +153,7 @@ def add_overlay(*_):
 def _refresh_existing_overlay():
     source = obs.obs_get_source_by_name(SOURCE_NAME)
     if source is not None:
-        data = _browser_settings()
+        data = _browser_settings(source)
         obs.obs_source_update(source, data)
         obs.obs_data_release(data)
         obs.obs_source_release(source)

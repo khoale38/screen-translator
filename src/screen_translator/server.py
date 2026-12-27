@@ -15,7 +15,7 @@ from .capture import ScreenCapture, ensure_screen_permission
 from .config import SettingsStore
 from .models import DOWNLOADS, MODELS, NATURAL_VOICES, SPEECH, DownloadCancelled, NotEnoughSpace, check_space, download_all
 from .ocr import RapidOcr, default_engine
-from .pipeline import Pipeline
+from .pipeline import Pipeline, StillStopping
 
 WEB = resources.files("screen_translator") / "web"
 
@@ -165,7 +165,7 @@ def create_app(
     async def start(_: web.Request) -> web.Response:
         try:
             await asyncio.to_thread(pipeline.start)
-        except (FileNotFoundError, PermissionError, online.OnlineError) as exc:
+        except (FileNotFoundError, PermissionError, online.OnlineError, StillStopping) as exc:
             return web.json_response({"error": str(exc)}, status=409)
         return web.json_response(state())
 

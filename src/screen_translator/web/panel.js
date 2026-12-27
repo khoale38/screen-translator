@@ -33,6 +33,8 @@ function setStatus(status, running) {
   $("status").textContent = label;
   $("status").className = `pill ${label}`;
   $("toggle").textContent = running || label === "loading" ? "Stop" : "Start";
+  // Only read when translation starts.
+  for (const id of ["model", "custom_model_path"]) $(id).disabled = running;
   showError(status.error);
 }
 

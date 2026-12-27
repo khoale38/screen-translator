@@ -202,6 +202,11 @@ def _sounds_alike(written: str, spelled: str) -> bool:
     whole = not (full.startswith(short) and len(short) < len(full))
     return whole and bool(set(group(written[0].lower())) & set(group(spelled[0].lower())))
 
+
+class StillStopping(RuntimeError):
+    pass
+
+
 class Pipeline:
     def __init__(
         self,
@@ -236,6 +241,7 @@ class Pipeline:
         self._shared: SharedTranslator | None = None
         self._parallel_failed = False
         self._load_lock = threading.Lock()
+        self._run_lock = threading.Lock()
         self._translator_key: tuple | None = None
         self._line_id = 0
         self._last_area: int | None = None
@@ -245,7 +251,7 @@ class Pipeline:
         self._screen_blocks: list[Block] = []
         self._screen_reading: list[Block] = []
         self._screen_changed = threading.Event()
-        self._cache: dict[tuple[str, str, str], str] = {}
+        self._cache: dict[tuple, str] = {}
         self._previews: dict[int, tuple[str, str, int, int | None]] = {}
         self.devices: dict[str, str] = {}
         self._heard_lock = threading.Lock()
@@ -262,15 +268,18 @@ class Pipeline:
 
     @property
     def running(self) -> bool:
-        return any(t.is_alive() for t in self._threads)
+        return not self._stop.is_set() and any(t.is_alive() for t in self._threads)
 
     def _set_state(self, state: str, error: str = "") -> None:
         self.state, self.last_error = state, error
         self.emit({"type": "status", "state": state, "error": error})
 
     def start(self) -> None:
-        if self.running:
-            return
+        with self._run_lock:
+            if not self.running:
+                self._start()
+
+    def _start(self) -> None:
         settings = self.store.settings
         if not online.is_online(settings):
             resolve_model(settings)
@@ -282,6 +291,10 @@ class Pipeline:
             if not SPEECH.downloaded:
                 raise FileNotFoundError("Speech recognition is not downloaded yet.")
         self.permission_check()
+        # A thread still busy when the last run stopped, such as loading a model, would carry on in this one.
+        self._join_threads(3)
+        if self._threads:
+            raise StillStopping("Still finishing the last run. Press Start again in a few seconds.")
         diagnostics.log.info("Start: %s", diagnostics.settings_line(settings))
         self._stop.clear()
         self._translator_ready.clear()
@@ -300,15 +313,20 @@ class Pipeline:
         for thread in self._threads:
             thread.start()
 
-    def stop(self) -> None:
-        self._stop.set()
+    def _join_threads(self, seconds: float) -> None:
+        deadline = time.monotonic() + seconds
         for thread in self._threads:
-            thread.join(timeout=5)
-        self._threads = []
-        if self._dubber is not None:
-            self._dubber.close()
-            self._dubber = None
-        self._set_state("stopped")
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+        self._threads = [t for t in self._threads if t.is_alive()]
+
+    def stop(self) -> None:
+        with self._run_lock:
+            self._stop.set()
+            self._join_threads(5)
+            if self._dubber is not None:
+                self._dubber.close()
+                self._dubber = None
+            self._set_state("stopped")
 
     def shutdown(self) -> None:
         """Free the model before interpreter exit; llama.cpp's Metal backend aborts if it is still alive."""
@@ -329,6 +347,7 @@ class Pipeline:
 
     def apply_settings(self, settings: Settings) -> None:
         self.context.configure(settings.context_lines, settings.context_ttl_s)
+        self._previews.clear()
         self._reset_stabilizer.set()
 
     def _guard(self, loop: Callable[[], None]) -> None:
@@ -515,7 +534,7 @@ class Pipeline:
             if preview else False
         if preview and similar(preview[0], event.text, 0.92) and not grew:
             _source, translation, ms, first_ms = preview
-            self._remember(event.text, translation)
+            self._remember(event.text, translation, settings)
             self.context.add(event.text, translation, replace_last=replace, note=note)
             self.relationships.heard(event.text)
             self.emit({
@@ -552,7 +571,7 @@ class Pipeline:
         partial("")
         translation = self._checked(translator, event.text,
                                     self._labelled(event.text, translator.translate(messages, partial), translator), history)
-        self._remember(event.text, translation)
+        self._remember(event.text, translation, settings)
         self.context.add(event.text, translation, replace_last=replace, note=note)
         self.relationships.heard(event.text)
         self.emit({
@@ -562,14 +581,14 @@ class Pipeline:
             "first_ms": first[0] if first else None,
         })
 
-    def _remember(self, text: str, translation: str) -> None:
+    def _remember(self, text: str, translation: str, settings: Settings | None = None) -> None:
         if len(self._cache) >= 2000:
             self._cache.pop(next(iter(self._cache)))
-        self._cache[self._cache_key(text)] = translation
+        self._cache[self._cache_key(text, settings)] = translation
 
-    def _cache_key(self, text: str) -> tuple[str, str, str]:
-        settings = self.store.settings
-        return text, settings.source_lang, settings.target_lang
+    def _cache_key(self, text: str, settings: Settings | None = None) -> tuple:
+        s = settings or self.store.settings
+        return (text, s.source_lang, s.target_lang, s.model, s.custom_model_path, s.notes, tuple(s.glossary.items()))
 
     def _read_screen(self, blocks: list[Block]) -> None:
         """Text just read, translated straight away so it is ready by the time it holds still and is shown."""
@@ -756,7 +775,7 @@ class Pipeline:
                 retry.append(source)
                 left.discard(source)
                 return
-            self._remember(source, translation)
+            self._remember(source, translation, settings)
             left.discard(source)
             finished.append((source, translation))
             self.emit({"type": "screen_text", "source": source, "translation": translation, "final": True,
@@ -804,7 +823,7 @@ class Pipeline:
         for number, line in done.items():
             source = texts[number - 1]
             translation = label_speaker(source, line, self._names)
-            self._remember(source, translation)
+            self._remember(source, translation, settings)
             self.context.add(source, translation)
             self.emit({"type": "screen_text", "source": source, "translation": translation, "final": True,
                        "ms": ms, "context_lines": len(history), "batch": len(texts)})
@@ -832,7 +851,7 @@ class Pipeline:
         translation = self._capitalised(self._readable(text, translation, names_only=retried and not is_name_tab(text)))
         if retried and self._leaks(translation):
             translation = _without_hanzi(translation)
-        self._remember(text, translation)
+        self._remember(text, translation, settings)
         self.context.add(text, translation, note=address.note() if address and not address.guessed else "")
         self.relationships.heard(text)
         self.emit({"type": "screen_text", "source": text, "translation": translation, "final": True,
@@ -937,7 +956,7 @@ class Pipeline:
                     continue
                 done = (heard["id"], _bare(text), cue.note() if cue else "", translation)
             if heard["final"]:
-                self._remember(text, translation)
+                self._remember(text, translation, settings)
                 address = self.relationships.address(text)
                 self.context.add(text, translation, note=address.note() if address and not address.guessed else "")
                 self._speech_line(heard, translation, True, ms=round((time.monotonic() - heard["at"]) * 1000),

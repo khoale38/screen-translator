@@ -98,7 +98,7 @@ All models except Claude run locally through llama.cpp. Pick one in the app, or 
 | Qwen3.5 9B | 5.7 GB | best quality, needs 16 GB RAM |
 | Gemma 3 4B | 2.5 GB | widest language coverage (Gemma terms of use) |
 
-**Claude (online)** is the one model that doesn't run on your computer. It gives interpreter-quality translation and works out how characters address each other (anh/em, tao/mày and so on) from the whole conversation, in any game, film, anime or video. Pick it under **Model** and paste an Anthropic API key from [console.anthropic.com](https://console.anthropic.com); Anthropic bills that key for each line. With it, the lines you translate and your **Watching** notes are sent to Anthropic. The key is kept only in the app's settings file.
+**Claude (online)** is the one model that doesn't run on your computer. It gives interpreter-quality translation and works out how characters address each other (anh/em, tao/mày and so on) from the whole conversation, in any game, film, anime or video. Pick it under **Model** and paste an Anthropic API key from [console.anthropic.com](https://console.anthropic.com); Anthropic bills that key for each line. With it, the lines you translate and your **Watching** notes are sent to Anthropic. The key is kept only in the app's settings folder.
 
 Models are stored in the `models` folder inside the folder you installed to (or unzipped the portable version to), and uninstalling removes them. If that folder is read-only, such as an all-users install under Program Files, they go to `%LOCALAPPDATA%\ScreenTranslator\models` instead. Models downloaded by an earlier version are moved over the first time you start.
 
@@ -154,6 +154,7 @@ macOS isn't released, but the app runs there from source or as the test DMG from
 - OCR uses Apple Vision (30 languages including CJK) and the model runs on the GPU through Metal; llama.cpp is built with Metal support automatically.
 - The app lives in the **menu bar**, not the Dock, which lets its translations appear over full-screen apps.
 - Shortcuts use ⌃⇧ (Control+Shift) instead of Ctrl+Shift.
+- **Also translate what's said** listens to the default microphone, not to what the Mac is playing.
 - macOS only lets an app see other windows after you allow it in **System Settings → Privacy & Security → Screen & System Audio Recording**. Allow whichever app starts Screen Translator (the app, OBS, or your terminal), then restart it. Without it, capture only sees the wallpaper. The DMG isn't notarized, so its first launch needs **Open Anyway** under **Privacy & Security**.
 - Settings and models are in `~/Library/Application Support/ScreenTranslator`.
 

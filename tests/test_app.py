@@ -1,6 +1,7 @@
 import asyncio
 import json
 import socket
+import threading
 import time
 
 import pytest
@@ -10,7 +11,7 @@ from screen_translator import pipeline as pipeline_module
 from screen_translator.capture import Frame
 from screen_translator.config import SettingsStore
 from screen_translator.ocr import OcrLine
-from screen_translator.pipeline import Pipeline
+from screen_translator.pipeline import Pipeline, StillStopping
 from screen_translator.server import create_app
 
 
@@ -315,3 +316,49 @@ async def test_an_area_picked_in_the_browser_panel_replaces_the_app_windows_area
         await client.post("/api/settings", json={"region": {"left": 0.1, "top": 0.7, "width": 0.8, "height": 0.2}})
     assert store.settings.capture_rects == [] and store.settings.capture_rect is None
     assert store.settings.scope == "area" and store.settings.region.top == 0.7
+
+
+async def test_a_changed_glossary_or_watching_note_translates_the_line_again(store):
+    translator = EchoTranslator()
+    pipeline = make_pipeline_factory(["王が来た"], translator)(store, lambda event: None)
+    pipeline.start()
+    try:
+        await wait_for(lambda: len(translator.calls) == 1)
+        for calls, patch in ((2, {"glossary": {"王": "emperor"}}), (3, {"notes": "a period drama"})):
+            await asyncio.sleep(0.1)
+            pipeline.apply_settings(store.update(patch))
+            await wait_for(lambda: len(translator.calls) == calls)
+    finally:
+        await asyncio.to_thread(pipeline.stop)
+
+
+async def test_a_run_never_starts_beside_threads_left_from_the_last_one(store, monkeypatch):
+    release = threading.Event()
+    pipeline = make_pipeline_factory(["一行目"], EchoTranslator())(store, lambda event: None)
+    pipeline.translator_factory = lambda settings: release.wait(20) and EchoTranslator()
+    join = pipeline._join_threads
+    monkeypatch.setattr(pipeline, "_join_threads", lambda seconds: join(0.1))
+    pipeline.start()
+    first = list(pipeline._threads)
+    pipeline.stop()
+    assert not pipeline.running
+    with pytest.raises(StillStopping):
+        pipeline.start()
+    release.set()
+    await wait_for(lambda: not any(t.is_alive() for t in first))
+    pipeline.start()
+    assert pipeline.running and len(pipeline._threads) == len(first)
+    await asyncio.to_thread(pipeline.stop)
+
+
+async def test_a_stop_during_a_start_wins(store):
+    pipeline = make_pipeline_factory(["一行目"], EchoTranslator())(store, lambda event: None)
+    checking, go_on = threading.Event(), threading.Event()
+    pipeline.permission_check = lambda: checking.set() or go_on.wait(5)
+    start = asyncio.create_task(asyncio.to_thread(pipeline.start))
+    await asyncio.to_thread(checking.wait, 5)
+    stop = asyncio.create_task(asyncio.to_thread(pipeline.stop))
+    await asyncio.sleep(0.1)
+    go_on.set()
+    await asyncio.gather(start, stop)
+    assert not pipeline.running and pipeline.state == "stopped"

@@ -444,3 +444,34 @@ def test_dubbing_with_hy_mt_suggests_a_model_that_keeps_up(app, tmp_path):
     window, api = make_window(tmp_path, listen=True, dub=True, model="hy-mt2-1.8b")
     window.show_dub()
     assert window.status.text() == desktop.HY_MT_DUB_TIP
+
+
+LINE = {"type": "line", "area": 0, "source": "犬", "translation": "Dog", "final": True, "ms": 5, "context_lines": 0}
+
+
+def test_the_window_follows_a_start_and_stop_from_obs_or_the_browser_panel(app, tmp_path):
+    window, _ = make_window(tmp_path, areas=[[100, 100, 400, 60]],
+                            capture_rects=[{"left": 100, "top": 100, "width": 400, "height": 60}])
+    window.on_event({"type": "status", "state": "loading", "error": ""})
+    assert window.running and window.status.text() == "Loading the model…"
+    window.on_event(LINE)
+    assert window.overlays[0].isVisible()
+    window.on_event({"type": "status", "state": "stopped", "error": ""})
+    assert not window.running and "Start" in window.start.text() and not window.overlays[0].isVisible()
+
+
+def test_an_area_picked_in_the_browser_panel_is_not_drawn_over_the_windows_box(app, tmp_path):
+    window, api = make_window(tmp_path, areas=[[100, 100, 400, 60]], capture_rects=[])
+    api.posts.clear()
+    window.on_event({"type": "status", "state": "running", "error": ""})
+    window.on_event(LINE)
+    assert window.running and not window.overlays[0].isVisible()
+    assert not any("capture_rects" in (body or {}) for _, body in api.posts)
+
+
+def test_choices_only_read_at_start_cannot_be_changed_while_running(app, tmp_path):
+    window, _ = make_window(tmp_path)
+    window.toggle_running()
+    assert not any(w.isEnabled() for w in (window.scope, window.model, window.listen))
+    window.toggle_running()
+    assert all(w.isEnabled() for w in (window.scope, window.model, window.listen))

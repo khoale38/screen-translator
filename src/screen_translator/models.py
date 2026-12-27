@@ -192,6 +192,9 @@ def download(spec: ModelSpec, progress: ProgressFn, cancel: threading.Event, chu
     spec.path.parent.mkdir(parents=True, exist_ok=True)
     part = spec.path.with_suffix(spec.path.suffix + ".part")
     done = part.stat().st_size if part.exists() else 0
+    if done >= spec.size_bytes:
+        # The app closed before the check below; asking the server for the bytes after the last one is an error.
+        return _finish(spec, part)
     request = urllib.request.Request(spec.url, headers={"User-Agent": "screen-translator"})
     if done:
         request.add_header("Range", f"bytes={done}-")
@@ -220,6 +223,10 @@ def download(spec: ModelSpec, progress: ProgressFn, cancel: threading.Event, chu
                     last_report = now
 
     progress(done, spec.size_bytes)
+    return _finish(spec, part)
+
+
+def _finish(spec: ModelSpec, part: Path) -> Path:
     if sha256_of(part) != spec.sha256:
         part.unlink()
         raise ValueError(f"Checksum mismatch for {spec.filename}; the partial file was removed, please retry.")

@@ -386,6 +386,7 @@ class MainWindow(QWidget):
         super().__init__()
         self.api, self.store = api, store
         self.running = False
+        self.draws_areas = True
         self.setWindowTitle("Screen Translator")
         self.setMinimumWidth(460)
 
@@ -843,15 +844,36 @@ class MainWindow(QWidget):
             self.api.call("/api/stop", {})
             self.set_running(False)
             return
-        self.select.setChecked(False)
         if self.model.currentData() == online.KEY:
             self.api.call("/api/settings", {"online_key": self.online_key.text().strip()})
+        self.draws_areas = True
+        self.prepare_overlays()
+        result = self.api.call("/api/start", {})
+        if "error" in result:
+            self.status.setText(result["error"])
+            return
+        self.set_running(True)
+
+    def follow_start(self) -> None:
+        """Started from OBS or the browser panel: show the translations here just as if Start was pressed."""
+        settings = self.store.settings
+        self.scope.blockSignals(True)
+        self.scope.setCurrentIndex(max(0, self.scope.findData(settings.scope)))
+        self.scope.blockSignals(False)
+        self.show_scope()
+        # An area picked in the browser panel is not where this window's boxes are, and saving those would replace it.
+        self.draws_areas = self.whole_screen() or bool(settings.capture_rects)
+        self.prepare_overlays()
+        self.set_running(True)
+
+    def prepare_overlays(self) -> None:
+        self.select.setChecked(False)
         if self.whole_screen():
             geometry = self.chosen_screen().geometry()
             self.api.call("/api/settings", {"screen_rect": native_rect(geometry), "screen_height": geometry.height()})
             self.screen_overlay.skip = self.frameGeometry()
             self.screen_overlay.cover(geometry)
-        else:
+        elif self.draws_areas:
             self.save_areas()
             for overlay in self.overlays:
                 overlay.ensure_native()
@@ -859,11 +881,6 @@ class MainWindow(QWidget):
             self.speech_overlay.style = Style(True, self.store.settings.overlay_opacity, "cover",
                                               self.text_size.currentData())
             self.speech_overlay.ensure_native()
-        result = self.api.call("/api/start", {})
-        if "error" in result:
-            self.status.setText(result["error"])
-            return
-        self.set_running(True)
 
     def set_running(self, running: bool) -> None:
         self.running = running
@@ -871,7 +888,8 @@ class MainWindow(QWidget):
         color = "#d64545" if running else "#2ea44f"
         self.start.setStyleSheet(f"QPushButton {{ background: {color}; color: white; font-size: 18px; "
                                  f"font-weight: 600; border-radius: 8px; }}")
-        self.scope.setEnabled(not running)
+        for fixed_at_start in (self.scope, self.model, self.listen):
+            fixed_at_start.setEnabled(not running)
         if running:
             self.timings = {}
             self.show_speed()
@@ -914,7 +932,7 @@ class MainWindow(QWidget):
                 self.speech_overlay.show_text(event["translation"], event["final"], self.subtitle_area())
                 if event["final"]:
                     self.show_speed(speech=f"speech translated {event['ms'] / 1000:.1f} s after it ended")
-            elif area < len(self.overlays):
+            elif self.draws_areas and area < len(self.overlays):
                 self.overlays[area].show_text(event["translation"], event["final"], self.sources[area].area(),
                                               event.get("line_height", 0.0))
             if event["final"]:
@@ -962,7 +980,12 @@ class MainWindow(QWidget):
             if event["state"] == "error":
                 self.set_running(False)
                 self.status.setText(event["error"])
-            elif event["state"] == "loading":
+            elif event["state"] == "stopped":
+                if self.running:
+                    self.set_running(False)
+            elif not self.running:
+                self.follow_start()
+            if event["state"] == "loading":
                 self.status.setText("Loading the model…")
             elif event["state"] == "running":
                 text = ("Translating the whole screen. Text under this window is left alone." if self.whole_screen()

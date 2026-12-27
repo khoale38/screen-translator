@@ -153,13 +153,19 @@ class SettingsStore:
         if self.path.exists():
             try:
                 return Settings.from_dict(json.loads(self.path.read_text(encoding="utf-8")))
-            except (ValueError, TypeError):
-                pass
+            except (ValueError, TypeError, KeyError, AttributeError):
+                # The next save would write defaults over it, and with them lose the API key, glossary and notes.
+                shutil.copy(self.path, self.path.with_suffix(".damaged.json"))
         return Settings()
 
     def update(self, patch: dict) -> Settings:
         with self._lock:
             merged = {**self.settings.to_dict(), **patch}
             self.settings = Settings.from_dict(merged)
-            self.path.write_text(json.dumps(self.settings.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+            unfinished = self.path.with_suffix(".tmp")
+            # Holds the API key, so only this user may read it.
+            unfinished.unlink(missing_ok=True)
+            unfinished.touch(mode=0o600)
+            unfinished.write_text(json.dumps(self.settings.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(unfinished, self.path)
             return self.settings

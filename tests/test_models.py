@@ -123,3 +123,20 @@ def test_an_archive_download_is_unpacked_and_remembered(tmp_path, monkeypatch):
     models.unpack(spec)
     assert spec.downloaded and not spec.path.exists()
     assert (tmp_path / "voices" / "pack" / "model.onnx").read_bytes() == b"weights"
+
+
+@pytest.mark.parametrize("intact", [True, False])
+def test_a_download_closed_before_its_check_is_checked_instead_of_resumed(tmp_path, monkeypatch, intact):
+    import hashlib
+
+    monkeypatch.setenv("SCREEN_TRANSLATOR_HOME", str(tmp_path))
+    spec = ModelSpec("tiny", "Tiny model", "owner/repo", "tiny.gguf", 4, hashlib.sha256(b"good").hexdigest())
+    part = spec.path.with_suffix(".gguf.part")
+    part.write_bytes(b"good" if intact else b"evil")
+    monkeypatch.setattr(models.urllib.request, "urlopen", lambda *a, **k: pytest.fail("asked for bytes past the end"))
+    if intact:
+        assert download(spec, lambda *_: None, threading.Event()).read_bytes() == b"good"
+    else:
+        with pytest.raises(ValueError, match="Checksum"):
+            download(spec, lambda *_: None, threading.Event())
+    assert not part.exists()
