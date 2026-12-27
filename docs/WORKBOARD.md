@@ -2,21 +2,21 @@
 
 ## Approved, in order
 
-Nothing yet. The owner adds or approves items here.
+1. Keep text out of the log: in progress, see below.
+2. Prepare 0.1.0 without publishing. Next step: run the Build workflow by hand on `main` (it publishes only for a tag),
+   install its Windows installer on a GitHub Windows runner, start the installed app, and try the script and overlay in
+   real OBS there. Then write the release notes. Nothing of this is started.
 
 ## In progress
 
-Nothing.
+- Keep text out of the log. Codex works in `~/.cache/st-log/repo` (a clone of `main`, branch `log-privacy`), from the
+  brief `~/.cache/st-log/brief.md`. Its result lands in `~/.cache/st-log/result.md` and its output in `codex.log` there.
+  Unchecked until someone does this: read the diff, have another model review it, run all tests here, then push to `main`
+  and read the Windows run. If `result.md` is missing and no `codex exec` is running, start the brief again.
 
 ## Needs owner
 
-- What should come next for this app? Recommended: a full check of the Windows app, then release 0.1.0.
-- The app writes the text it reads, hears and translates to `activity.log` on this computer (at most about 2 MB) without
-  saying so in the README. Keep it and say so, or keep only timings on disk? Recommended: only timings. The app never
-  sends the log anywhere, but **Copy log** puts that text in what a user pastes into a public bug report, and uninstalling
-  leaves the log and settings behind.
-- On a Mac, "Also translate what's said" hears the microphone, not what the Mac plays. The README now says so. Build real
-  Mac sound capture, or leave it while the Mac app is unreleased? Recommended: leave it.
+- A yes to publish 0.1.0, once it is prepared and checked.
 
 ## Open, not checked
 
