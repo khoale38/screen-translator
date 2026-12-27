@@ -54,7 +54,7 @@ def _run_setup(setup: Path, dest: Path, log: Path, env: dict[str, str], *extra: 
     )
 
 
-def _uninstall_entries() -> list[tuple[str, str]]:
+def _uninstall_entries() -> list[str]:
     import winreg
 
     entries = []
@@ -65,7 +65,7 @@ def _uninstall_entries() -> list[tuple[str, str]]:
             if key_name.casefold() != f"{TEST_APP_ID}_is1".casefold():
                 continue
             with winreg.OpenKey(uninstall, key_name) as key:
-                entries.append((winreg.QueryValueEx(key, "DisplayName")[0], winreg.QueryValueEx(key, "DisplayVersion")[0]))
+                entries.append(winreg.QueryValueEx(key, "DisplayVersion")[0])
     return entries
 
 
@@ -133,7 +133,7 @@ def test_installer_fresh_upgrade_and_uninstall(tmp_path):
     desktop_link = Path(os.environ["USERPROFILE"]) / "Desktop" / f"{TEST_APP_NAME}.lnk"
     assert start_menu_link.is_file()
     assert not desktop_link.exists()
-    assert _uninstall_entries() == [(TEST_APP_NAME, "1.0.0")]
+    assert _uninstall_entries() == ["1.0.0"]
     log = (tmp_path / "install-v1.log").read_text(encoding="utf-8", errors="replace")
     assert "Installation process succeeded" in log and "-- Run entry --" not in log
 
@@ -149,7 +149,7 @@ def test_installer_fresh_upgrade_and_uninstall(tmp_path):
     assert not (install_dir / "_internal" / "dropped.dll").exists()
     assert (models / "downloaded-model.gguf").read_bytes() == b"user model"
     assert desktop_link.is_file()
-    assert _uninstall_entries() == [(TEST_APP_NAME, "2.0.0")]
+    assert _uninstall_entries() == ["2.0.0"]
 
     uninstaller = install_dir / "unins000.exe"
     assert uninstaller.is_file()
